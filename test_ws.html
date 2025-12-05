@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>WebSocket 챗봇 테스트</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Fira Sans", "Droid Sans", "Helvetica Neue", sans-serif; padding: 20px; }
+        #log { border: 1px solid #ccc; padding: 10px; height: 300px; overflow-y: scroll; margin-top: 10px; white-space: pre-wrap; background-color: #f9f9f9; }
+        textarea, input { width: 100%; padding: 8px; box-sizing: border-box; margin-bottom: 10px; }
+        button { padding: 10px 15px; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <h1>WebSocket 챗봇 테스트</h1>
+
+    <label for="accessToken">Access Token:</label>
+    <textarea id="accessToken" rows="4" placeholder="여기에 /docs 페이지에서 발급받은 access_token을 붙여넣으세요."></textarea>
+
+    <button id="connectBtn">연결</button>
+    <button id="disconnectBtn" disabled>연결 끊기</button>
+
+    <hr>
+
+    <label for="message">보낼 메시지:</label>
+    <input type="text" id="message" placeholder="메시지를 입력하세요..." disabled>
+    <button id="sendBtn" disabled>전송</button>
+
+    <h3>로그:</h3>
+    <div id="log"></div>
+
+    <script>
+        const connectBtn = document.getElementById('connectBtn');
+        const disconnectBtn = document.getElementById('disconnectBtn');
+        const sendBtn = document.getElementById('sendBtn');
+        const accessTokenInput = document.getElementById('accessToken');
+        const messageInput = document.getElementById('message');
+        const logDiv = document.getElementById('log');
+
+        let ws = null;
+
+        function log(message) {
+            const time = new Date().toLocaleTimeString();
+            logDiv.innerHTML += `[${time}] ${message}
+`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        connectBtn.onclick = function() {
+            const token = accessTokenInput.value.trim();
+            if (!token) {
+                log("❌ Access Token을 입력해주세요.");
+                return;
+            }
+
+            const serverAddress = "127.0.0.1:8000"; // 로컬 서버 주소
+            const wsUrl = `ws://${serverAddress}/chat/ws?token=${token}`;
+
+            log(`🔄 연결 시도 중... (${wsUrl})`);
+
+            ws = new WebSocket(wsUrl);
+
+            ws.onopen = function(event) {
+                log("✅ WebSocket 연결이 열렸습니다.");
+                connectBtn.disabled = true;
+                disconnectBtn.disabled = false;
+                sendBtn.disabled = false;
+                messageInput.disabled = false;
+            };
+
+            ws.onmessage = function(event) {
+                log(`📥 서버로부터 메시지: ${event.data}`);
+            };
+
+            ws.onerror = function(error) {
+                log(`❌ WebSocket 에러 발생: ${JSON.stringify(error, ["message", "type", "code"])}`);
+            };
+
+            ws.onclose = function(event) {
+                log(`🔌 WebSocket 연결이 닫혔습니다. 코드: ${event.code}, 이유: ${event.reason || '없음'}`);
+                if (event.code === 1008) {
+                    log("‼️ 연결이 닫힌 이유: 유효하지 않은 토큰 또는 토큰 만료일 수 있습니다.");
+                }
+                connectBtn.disabled = false;
+                disconnectBtn.disabled = true;
+                sendBtn.disabled = true;
+                messageInput.disabled = true;
+                ws = null;
+            };
+        };
+
+        disconnectBtn.onclick = function() {
+            if (ws) {
+                ws.close();
+            }
+        };
+
+        sendBtn.onclick = function() {
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                log("❌ WebSocket이 연결되어 있지 않습니다.");
+                return;
+            }
+            const message = messageInput.value;
+            if (!message) return;
+
+            // 실제 챗봇 서버가 기대하는 JSON 형식에 맞춰 보내야 합니다.
+            // 여기서는 간단한 텍스트로 보내지만, 실제로는 JSON.stringify를 사용해야 할 수 있습니다.
+            const messageData = JSON.stringify({ text: message }); // 예시 JSON 형식
+            log(`📤 서버로 메시지 전송: ${messageData}`);
+            ws.send(messageData);
+            messageInput.value = '';
+        };
+        
+        // Enter 키로 메시지 전송
+        messageInput.addEventListener('keypress', function (e) {
+            if (e.key === 'Enter') {
+                sendBtn.click();
+            }
+        });
+
+    </script>
+</body>
+</html>

@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sports Matching Chatbot Test (WebSocket)</title>
+    <style>
+        :root { /* ... (스타일 일부는 기존과 동일) ... */ }
+        body { margin: 0; background: #0b0f14; color: #e6eef7; font-family: system-ui, sans-serif; display: grid; place-items: center; min-height: 100vh; }
+        .app { width: min(720px, 95vw); height: min(880px, 92vh); background: linear-gradient(180deg, #111823, #0f1520); border-radius: 18px; box-shadow: 0 10px 40px rgba(0,0,0,.45); display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; border: 1px solid rgba(255,255,255,.06); }
+        header { padding: 12px 16px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid rgba(255,255,255,.06); }
+        header .dot { width: 10px; height: 10px; border-radius: 50%; background: #4b5563; box-shadow: 0 0 12px #4b5563; transition: background .3s; }
+        header .dot.connected { background: #22c55e; box-shadow: 0 0 12px #22c55e; }
+        header input { background: #0c121b; color: var(--text); border: 1px solid rgba(255,255,255,.08); padding: 6px 8px; border-radius: 8px; font-size: 12px; }
+        main { padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+        .msg { display: flex; align-items: flex-end; gap: 8px; max-width: 90%; }
+        .msg.user { margin-left: auto; flex-direction: row-reverse; }
+        .bubble { padding: 10px 12px; border-radius: 14px; font-size: 14px; white-space: pre-wrap; }
+        .user .bubble { background: rgba(29, 78, 216, .25); border: 1px solid rgba(29, 78, 216, .6); }
+        .bot .bubble { background: rgba(22, 163, 74, .18); border: 1px solid rgba(22, 163, 74, .5); }
+        .system-error .bubble { background: rgba(220, 38, 38, .2); border: 1px solid rgba(220, 38, 38, .5); color: #fecaca; }
+        .meta { font-size: 11px; color: var(--muted); }
+        footer { display: flex; padding: 10px; gap: 10px; border-top: 1px solid rgba(255,255,255,.06); }
+        textarea { flex-grow: 1; background: #0c121b; color: var(--text); border: 1px solid rgba(255,255,255,.08); border-radius: 8px; padding: 8px; resize: none; font-size: 14px; }
+        footer button { background: #1d4ed8; color: white; border: none; padding: 0 20px; border-radius: 8px; cursor: pointer; }
+        footer button:disabled { background: #4b5563; cursor: not-allowed; }
+        .conn-btn { font-size: 12px; padding: 6px 10px !important; }
+    </style>
+</head>
+<body>
+    <div class="app">
+        <header>
+            <div id="connStatus" class="dot"></div>
+            <h1>운동메이트 챗봇 (WebSocket)</h1>
+            <div style="margin-left:auto; display:flex; gap:8px; align-items:center;">
+                <label>user_id</label>
+                <input id="userId" value="test1" />
+                <button id="connectBtn" class="conn-btn">연결</button>
+                <button id="disconnectBtn" class="conn-btn" disabled>끊기</button>
+            </div>
+        </header>
+        <main id="chat"></main>
+        <footer>
+            <textarea id="input" placeholder="연결 후 메시지를 입력하세요..." disabled></textarea>
+            <button id="sendBtn" disabled>전송</button>
+        </footer>
+    </div>
+
+    <script>
+    document.addEventListener("DOMContentLoaded", function() {
+        const chatEl = document.getElementById("chat");
+        const inputEl = document.getElementById("input");
+        const sendBtn = document.getElementById("sendBtn");
+        const userIdEl = document.getElementById("userId");
+        const connectBtn = document.getElementById("connectBtn");
+        const disconnectBtn = document.getElementById("disconnectBtn");
+        const connStatus = document.getElementById("connStatus");
+
+        let ws = null;
+
+        function addMessage(role, text, meta = "") {
+            const wrap = document.createElement("div");
+            wrap.className = "msg " + role;
+            const metaEl = document.createElement("div");
+            metaEl.className = "meta";
+            metaEl.textContent = meta;
+            const bubble = document.createElement("div");
+            bubble.className = "bubble";
+            bubble.textContent = text;
+            if (role === "user") {
+                wrap.appendChild(bubble);
+                wrap.appendChild(metaEl);
+            } else {
+                wrap.appendChild(metaEl);
+                wrap.appendChild(bubble);
+            }
+            chatEl.appendChild(wrap);
+            chatEl.scrollTop = chatEl.scrollHeight;
+        }
+        
+        function setControls(connected) {
+            connectBtn.disabled = connected;
+            disconnectBtn.disabled = !connected;
+            userIdEl.disabled = connected;
+            inputEl.disabled = !connected;
+            sendBtn.disabled = !connected;
+            connStatus.classList.toggle("connected", connected);
+            inputEl.placeholder = connected ? "메시지를 입력..." : "연결 후 메시지를 입력하세요...";
+        }
+
+        function connect() {
+            addMessage("bot", "연결 버튼 클릭됨.", "system"); // 디버깅 메시지
+            
+            const userId = userIdEl.value.trim();
+            if (!userId) {
+                addMessage("bot system-error", "user_id를 입력해주세요.", "system");
+                return;
+            }
+            
+            const host = window.location.hostname || 'localhost'; // hostname이 비어있을 경우 'localhost' 사용
+            const wsUrl = `ws://${host}:8000/chat/ws/${userId}`;
+            ws = new WebSocket(wsUrl);
+            
+            addMessage("bot", `서버에 연결 중... (${wsUrl})`, "system");
+
+            ws.onopen = function(event) {
+                addMessage("bot", "서버에 연결되었습니다.", "system");
+                setControls(true);
+            };
+
+            ws.onmessage = function(event) {
+                try {
+                    const response = JSON.parse(event.data);
+                    addMessage("bot", response.reply, "server");
+                    // TODO: Here you can add logic to handle response.state, response.slots, response.options
+                    // For example, if response.options exists, render clickable buttons.
+                } catch (e) {
+                    console.error("Failed to parse JSON message:", e);
+                    addMessage("bot system-error", "Received non-JSON message or malformed JSON from server.", "server");
+                }
+            };
+
+            ws.onclose = function(event) {
+                let reason = "";
+                if (event.code === 1000) {
+                    reason = "정상적으로 연결이 종료되었습니다.";
+                } else if (event.code === 1006) {
+                    reason = "서버에 연결할 수 없습니다. 터미널에서 서버가 실행 중인지 확인해주세요.";
+                } else {
+                    reason = `연결이 비정상적으로 종료되었습니다. (코드: ${event.code})`;
+                }
+                addMessage("bot system-error", `서버와 연결이 끊겼습니다.\n${reason}`, "system");
+                setControls(false);
+                ws = null;
+            };
+
+            ws.onerror = function(event) {
+                addMessage("bot system-error", "앗! WebSocket 연결에 에러가 발생했습니다.", "system");
+                console.error("WebSocket error:", event);
+            };
+        }
+
+        function disconnect() {
+            if (ws) {
+                ws.close();
+            }
+        }
+
+        function sendMessage() {
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                addMessage("bot system-error", "서버에 연결되어 있지 않습니다.", "system");
+                return;
+            }
+            const message = inputEl.value.trim();
+            if (!message) return;
+
+            addMessage("user", message, userIdEl.value.trim());
+            ws.send(message);
+            inputEl.value = "";
+        }
+
+        connectBtn.addEventListener("click", connect);
+        disconnectBtn.addEventListener("click", disconnect);
+        sendBtn.addEventListener("click", sendMessage);
+        inputEl.addEventListener("keydown", e => {
+            if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        });
+
+        addMessage("bot", "user_id를 입력하고 '연결' 버튼을 눌러주세요.", "system");
+    });
+    </script>
+</body>
+</html>
